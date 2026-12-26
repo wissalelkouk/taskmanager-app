@@ -25,6 +25,8 @@ function createApp() {
     const { userId } = req.query;
     res.json(userId ? notifications.filter((n) => n.userId === String(userId)) : notifications);
   });
+  app.get("/api/notifications/version", (_req, res) => res.json({ service: "notification-service", version: "v2" }));
+
   return app;
 }
 module.exports = { createApp };

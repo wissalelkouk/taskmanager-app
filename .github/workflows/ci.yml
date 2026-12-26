@@ -1,0 +1,81 @@
+name: CI
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-test-scan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [user-service, task-service, notification-service]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Préfixe d'image (ghcr exige des minuscules)
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${{ matrix.service }}" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: services/${{ matrix.service }}/package-lock.json
+
+      - name: Installation et tests unitaires
+        working-directory: services/${{ matrix.service }}
+        run: |
+          npm ci
+          npm test
+
+      - name: Build de l'image Docker
+        run: docker build -t "$IMAGE:${{ github.sha }}" services/${{ matrix.service }}
+
+      - name: Scan Trivy (le pipeline échoue si vulnérabilité CRITICAL)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ env.IMAGE }}:${{ github.sha }}
+          severity: CRITICAL
+          exit-code: "1"
+          ignore-unfixed: true
+
+      - name: Connexion à GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publication de l'image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          docker tag "$IMAGE:${{ github.sha }}" "$IMAGE:latest"
+          docker push "$IMAGE:${{ github.sha }}"
+          docker push "$IMAGE:latest"
+
+  update-gitops:
+    needs: build-test-scan
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout du dépôt GitOps
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/taskmanager-gitops
+          token: ${{ secrets.GITOPS_TOKEN }}   # PAT avec droit d'écriture (Contents: write)
+
+      - name: Mise à jour du tag d'image (yq)
+        run: yq -i '.image.tag = "${{ github.sha }}"' charts/taskmanager/values.yaml
+
+      - name: Commit et push
+        run: |
+          git config user.name  "ci-bot"
+          git config user.email "ci-bot@users.noreply.github.com"
+          git commit -am "ci: déploiement ${{ github.sha }}" || echo "Rien à commiter"
+          git pull --rebase && git push

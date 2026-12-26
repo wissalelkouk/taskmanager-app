@@ -1,0 +1,28 @@
+# Test local : docker compose up --build
+services:
+  user-service:
+    build: ./services/user-service
+    environment:
+      PORT: "3000"
+      JWT_SECRET: dev-secret
+      DATABASE_URL: postgres://app:app@postgres:5432/users
+    ports: ["3001:3000"]
+    depends_on: [postgres]
+  task-service:
+    build: ./services/task-service
+    environment:
+      PORT: "3000"
+      JWT_SECRET: dev-secret
+      MONGO_URL: mongodb://mongo:27017/tasks
+      NOTIFICATION_URL: http://notification-service:3000
+    ports: ["3002:3000"]
+    depends_on: [mongo, notification-service]
+  notification-service:
+    build: ./services/notification-service
+    environment: { PORT: "3000" }
+    ports: ["3003:3000"]
+  postgres:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: app, POSTGRES_PASSWORD: app, POSTGRES_DB: users }
+  mongo:
+    image: mongo:7

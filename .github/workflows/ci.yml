@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [user-service, task-service, notification-service]
+        service: [user-service, task-service, notification-service, frontend]
     steps:
       - uses: actions/checkout@v4
 
